@@ -8,16 +8,19 @@ const seedAdmin = async () => {
   try {
     await mongoose.connect(process.env.MONGODB_URI);
     
-    const adminExists = await User.findOne({ email: 'admin@lms.com' });
+    const adminExists = await User.findOne({ email: 'admin@saran.com' });
     if (adminExists) {
-      console.log('Admin user already exists!');
+      console.log('Admin user already exists! Updating password...');
+      adminExists.password = 'Password@123';
+      await adminExists.save();
+      console.log('Admin password updated successfully!');
       process.exit();
     }
 
     const admin = await User.create({
       name: 'Admin User',
-      email: 'admin@lms.com',
-      password: 'password123', // Will be hashed by pre-save hook
+      email: 'admin@saran.com',
+      password: 'Password@123', // Will be hashed by pre-save hook
       role: 'admin'
     });
 
