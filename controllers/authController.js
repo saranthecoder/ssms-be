@@ -27,6 +27,8 @@ const loginUser = async (req, res) => {
         portfolio: user.portfolio,
         leetcode: user.leetcode,
         hackerrank: user.hackerrank,
+        leetcodeStreak: user.leetcodeStreak,
+        totalLeetcodeSubmissions: user.totalLeetcodeSubmissions,
       });
     } else {
       res.status(401).json({ message: 'Invalid email or password' });
@@ -73,6 +75,8 @@ const registerUser = async (req, res) => {
         portfolio: user.portfolio,
         leetcode: user.leetcode,
         hackerrank: user.hackerrank,
+        leetcodeStreak: user.leetcodeStreak,
+        totalLeetcodeSubmissions: user.totalLeetcodeSubmissions,
       });
     } else {
       res.status(400).json({ message: 'Invalid user data' });
@@ -117,6 +121,8 @@ const getUserProfile = async (req, res) => {
         portfolio: user.portfolio,
         leetcode: user.leetcode,
         hackerrank: user.hackerrank,
+        leetcodeStreak: user.leetcodeStreak,
+        totalLeetcodeSubmissions: user.totalLeetcodeSubmissions,
       });
     } else {
       res.status(404).json({ message: 'User not found' });
@@ -171,6 +177,8 @@ const updateUserProfile = async (req, res) => {
         portfolio: updatedUser.portfolio,
         leetcode: updatedUser.leetcode,
         hackerrank: updatedUser.hackerrank,
+        leetcodeStreak: updatedUser.leetcodeStreak,
+        totalLeetcodeSubmissions: updatedUser.totalLeetcodeSubmissions,
       });
     } else {
       res.status(404).json({ message: 'User not found' });

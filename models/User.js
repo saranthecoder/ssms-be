@@ -69,6 +69,10 @@ const userSchema = new mongoose.Schema({
   lastLeetcodeSubmissionDate: {
     type: Date,
     default: null
+  },
+  totalLeetcodeSubmissions: {
+    type: Number,
+    default: 0
   }
 }, {
   timestamps: true

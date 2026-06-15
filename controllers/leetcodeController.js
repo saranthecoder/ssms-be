@@ -127,12 +127,14 @@ const submitSolution = async (req, res) => {
     if (shouldIncrement) {
       user.leetcodeStreak = (user.leetcodeStreak || 0) + 1;
       user.lastLeetcodeSubmissionDate = now;
-      await user.save();
     } else if (shouldReset) {
       user.leetcodeStreak = 1;
       user.lastLeetcodeSubmissionDate = now;
-      await user.save();
     }
+
+    // Always increment total submissions for a brand new submission
+    user.totalLeetcodeSubmissions = (user.totalLeetcodeSubmissions || 0) + 1;
+    await user.save();
 
     res.status(201).json(submission);
   } catch (error) {
