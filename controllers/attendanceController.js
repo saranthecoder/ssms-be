@@ -54,8 +54,15 @@ const checkOut = async (req, res) => {
 
     if (attendance.isActive) {
       const now = Date.now();
-      const durationMs = now - new Date(attendance.lastCheckInTime).getTime();
-      attendance.sessionDurationSeconds += Math.floor(durationMs / 1000);
+      const clientTotal = req.body.totalSeconds || req.query.totalSeconds;
+      
+      if (clientTotal !== undefined && !isNaN(clientTotal)) {
+        attendance.sessionDurationSeconds = parseInt(clientTotal);
+      } else {
+        const durationMs = now - new Date(attendance.lastCheckInTime).getTime();
+        attendance.sessionDurationSeconds += Math.floor(durationMs / 1000);
+      }
+      
       attendance.checkOutTime = now;
       attendance.isActive = false;
       await attendance.save();

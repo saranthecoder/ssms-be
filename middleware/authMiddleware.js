@@ -2,7 +2,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
 const protect = async (req, res, next) => {
-  let userId = req.headers['x-user-id'];
+  let userId = req.headers['x-user-id'] || req.query.userId;
 
   if (!userId && req.cookies && req.cookies.jwt) {
     try {
