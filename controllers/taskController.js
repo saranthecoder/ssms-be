@@ -115,14 +115,26 @@ const getBatchTrackerData = async (req, res) => {
     
     // Extract the populated student objects
     const students = enrollments.map(e => e.studentId).filter(s => s !== null);
+    const studentIds = students.map(s => s._id);
     
+    // Get Tasks
     const tasks = await Task.find({ batchId }).sort({ dueDate: 1 });
     const submissions = await Submission.find({
       taskId: { $in: tasks.map(t => t._id) },
-      studentId: { $in: students.map(s => s._id) }
+      studentId: { $in: studentIds }
     });
     
-    res.json({ students, tasks, submissions });
+    // Get LeetCode problems
+    const Leetcode = require('../models/Leetcode');
+    const LeetcodeSubmission = require('../models/LeetcodeSubmission');
+    
+    const leetcodeProblems = await Leetcode.find({ batchId }).sort({ deadline: 1 });
+    const leetcodeSubmissions = await LeetcodeSubmission.find({
+      problemId: { $in: leetcodeProblems.map(p => p._id) },
+      studentId: { $in: studentIds }
+    });
+    
+    res.json({ students, tasks, submissions, leetcodeProblems, leetcodeSubmissions });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
