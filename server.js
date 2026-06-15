@@ -108,14 +108,7 @@ cron.schedule('0 0 * * *', async () => {
         record.checkOutTime = now;
         record.isActive = false;
 
-        // Auto check-in for the new day
-        await Attendance.create({
-          studentId: record.studentId,
-          dateStr: todayStr,
-          checkInTime: now,
-          lastCheckInTime: now,
-          isActive: true
-        });
+        // The user will need to manually check-in again for the new day
       }
 
       // Compute final status for the past day
