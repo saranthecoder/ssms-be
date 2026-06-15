@@ -272,14 +272,20 @@ const getAdminDashboardStats = async (req, res) => {
     });
 
     // Add new join requests notifications
-    const joinRequests = await User.find({ role: 'student', isApproved: false }).sort({ createdAt: -1 }).limit(3);
-    joinRequests.forEach(j => {
+    const pendingEnrollmentsCount = await Enrollment.countDocuments({ status: 'pending' });
+    const pendingEnrollments = await Enrollment.find({ status: 'pending' })
+      .sort({ createdAt: -1 })
+      .limit(3)
+      .populate('studentId', 'name')
+      .populate('batchId', 'batchName');
+      
+    pendingEnrollments.forEach(e => {
       notifications.push({
-        id: 'jr_' + j._id,
+        id: 'jr_' + e._id,
         type: 'warning',
-        title: 'New Join Request',
-        message: `${j.name} requested to join`,
-        time: j.createdAt
+        title: 'New Batch Join Request',
+        message: `${e.studentId?.name || 'A student'} requested to join ${e.batchId?.batchName || 'a batch'}`,
+        time: e.createdAt
       });
     });
 
@@ -295,7 +301,7 @@ const getAdminDashboardStats = async (req, res) => {
       chartData,
       notifications,
       pendingLeavesCount: pendingLeaves.length,
-      joinRequestsCount: joinRequests.length
+      joinRequestsCount: pendingEnrollmentsCount
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
