@@ -4,17 +4,17 @@ const Grade = require('../models/Grade');
 const QuizAttempt = require('../models/QuizAttempt');
 const Attendance = require('../models/Attendance');
 
-// @desc    Verify student by email and get all performance data
-// @route   GET /api/public/verify/:email
+// @desc    Verify student by roll number and get all performance data
+// @route   GET /api/public/verify/:rollNumber
 // @access  Public
 const verifyStudent = async (req, res) => {
   try {
-    const email = req.params.email.trim().toLowerCase();
+    const rollNumber = req.params.rollNumber.trim().toUpperCase();
     
     // 1. Find User (Student only)
-    const user = await User.findOne({ email, role: 'student' }).select('-password');
+    const user = await User.findOne({ rollNumber, role: 'student' }).select('-password');
     if (!user) {
-      return res.status(404).json({ message: 'Student not found or email is invalid.' });
+      return res.status(404).json({ message: 'Student not found or roll number is invalid.' });
     }
 
     // 2. Fetch Submissions & Grades
