@@ -109,7 +109,13 @@ const getBatchTrackerData = async (req, res) => {
   try {
     const { batchId } = req.params;
     
-    const students = await User.find({ role: 'student', batchId }).select('name rollNumber email');
+    // First, find all approved enrollments for this batch
+    const Enrollment = require('../models/Enrollment');
+    const enrollments = await Enrollment.find({ batchId, status: 'approved' }).populate('studentId', 'name rollNumber email');
+    
+    // Extract the populated student objects
+    const students = enrollments.map(e => e.studentId).filter(s => s !== null);
+    
     const tasks = await Task.find({ batchId }).sort({ dueDate: 1 });
     const submissions = await Submission.find({
       taskId: { $in: tasks.map(t => t._id) },
