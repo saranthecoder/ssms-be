@@ -5,9 +5,17 @@ const {
   getTasks,
   getTaskById,
   updateTask,
-  deleteTask
+  deleteTask,
+  getBatchTrackerData,
+  toggleTaskSubmission
 } = require('../controllers/taskController');
 const { protect, admin } = require('../middleware/authMiddleware');
+
+router.route('/tracker/toggle')
+  .post(protect, admin, toggleTaskSubmission);
+
+router.route('/tracker/:batchId')
+  .get(protect, admin, getBatchTrackerData);
 
 router.route('/')
   .get(protect, getTasks)

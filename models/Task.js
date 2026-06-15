@@ -16,6 +16,11 @@ const taskSchema = new mongoose.Schema({
     enum: ['text', 'file', 'link'],
     default: 'text'
   },
+  category: {
+    type: String,
+    enum: ['CW', 'HW', 'General'],
+    default: 'General'
+  },
   fileUrl: {
     type: String
   },

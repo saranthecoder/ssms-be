@@ -99,10 +99,40 @@ const submitSolution = async (req, res) => {
       solutionLink
     });
 
-    // Increment user streak
+    // Increment user streak (only once per day)
     const user = await User.findById(req.user._id);
-    user.leetcodeStreak = (user.leetcodeStreak || 0) + 1;
-    await user.save();
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    
+    let shouldIncrement = false;
+    let shouldReset = false;
+
+    if (!user.lastLeetcodeSubmissionDate) {
+      shouldIncrement = true;
+    } else {
+      const lastStr = new Date(user.lastLeetcodeSubmissionDate).toISOString().split('T')[0];
+      if (lastStr !== todayStr) {
+        const yesterday = new Date(now);
+        yesterday.setDate(yesterday.getDate() - 1);
+        const yesterdayStr = yesterday.toISOString().split('T')[0];
+        
+        if (lastStr === yesterdayStr) {
+          shouldIncrement = true;
+        } else {
+          shouldReset = true;
+        }
+      }
+    }
+
+    if (shouldIncrement) {
+      user.leetcodeStreak = (user.leetcodeStreak || 0) + 1;
+      user.lastLeetcodeSubmissionDate = now;
+      await user.save();
+    } else if (shouldReset) {
+      user.leetcodeStreak = 1;
+      user.lastLeetcodeSubmissionDate = now;
+      await user.save();
+    }
 
     res.status(201).json(submission);
   } catch (error) {
