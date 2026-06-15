@@ -210,27 +210,90 @@ const getAdminDashboardStats = async (req, res) => {
     
     const pendingReviews = totalSubmissions - totalGrades;
 
-    // ---------------------------------------------------------
-    // Chart Data (7-day Submission Trend)
-    // ---------------------------------------------------------
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-    sevenDaysAgo.setHours(0, 0, 0, 0);
+    const { timeframe = 'daily' } = req.query;
 
-    const recentSubmissions = await Submission.find({ submittedAt: { $gte: sevenDaysAgo } });
-    
+    // ---------------------------------------------------------
+    // Chart Data (Submission Trend)
+    // ---------------------------------------------------------
     const chartData = [];
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(sevenDaysAgo);
-      d.setDate(d.getDate() + i);
-      const dateString = d.toLocaleDateString('en-US', { weekday: 'short' });
+
+    if (timeframe === 'daily') {
+      const sevenDaysAgo = new Date();
+      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+      sevenDaysAgo.setHours(0, 0, 0, 0);
+
+      const recentSubmissions = await Submission.find({ submittedAt: { $gte: sevenDaysAgo } });
       
-      const count = recentSubmissions.filter(s => {
-        const sDate = new Date(s.submittedAt || s.createdAt);
-        return sDate.getDate() === d.getDate() && sDate.getMonth() === d.getMonth();
-      }).length;
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(sevenDaysAgo);
+        d.setDate(d.getDate() + i);
+        const dateString = d.toLocaleDateString('en-US', { weekday: 'short' });
+        
+        const count = recentSubmissions.filter(s => {
+          const sDate = new Date(s.submittedAt || s.createdAt);
+          return sDate.getDate() === d.getDate() && sDate.getMonth() === d.getMonth();
+        }).length;
+        
+        chartData.push({ name: dateString, submissions: count });
+      }
+    } else if (timeframe === 'weekly') {
+      const fourWeeksAgo = new Date();
+      fourWeeksAgo.setDate(fourWeeksAgo.getDate() - 27);
+      fourWeeksAgo.setHours(0, 0, 0, 0);
+
+      const recentSubmissions = await Submission.find({ submittedAt: { $gte: fourWeeksAgo } });
       
-      chartData.push({ name: dateString, submissions: count });
+      for (let i = 0; i < 4; i++) {
+        const dStart = new Date(fourWeeksAgo);
+        dStart.setDate(dStart.getDate() + (i * 7));
+        const dEnd = new Date(dStart);
+        dEnd.setDate(dEnd.getDate() + 6);
+        
+        const count = recentSubmissions.filter(s => {
+          const sDate = new Date(s.submittedAt || s.createdAt);
+          return sDate >= dStart && sDate <= dEnd;
+        }).length;
+        
+        chartData.push({ name: `Week ${i + 1}`, submissions: count });
+      }
+    } else if (timeframe === 'monthly') {
+      const twelveMonthsAgo = new Date();
+      twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 11);
+      twelveMonthsAgo.setDate(1);
+      twelveMonthsAgo.setHours(0, 0, 0, 0);
+
+      const recentSubmissions = await Submission.find({ submittedAt: { $gte: twelveMonthsAgo } });
+      
+      for (let i = 0; i < 12; i++) {
+        const d = new Date(twelveMonthsAgo);
+        d.setMonth(d.getMonth() + i);
+        const monthString = d.toLocaleDateString('en-US', { month: 'short' });
+        
+        const count = recentSubmissions.filter(s => {
+          const sDate = new Date(s.submittedAt || s.createdAt);
+          return sDate.getMonth() === d.getMonth() && sDate.getFullYear() === d.getFullYear();
+        }).length;
+        
+        chartData.push({ name: monthString, submissions: count });
+      }
+    } else if (timeframe === 'yearly') {
+      const fiveYearsAgo = new Date();
+      fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 4);
+      fiveYearsAgo.setMonth(0, 1);
+      fiveYearsAgo.setHours(0, 0, 0, 0);
+
+      const recentSubmissions = await Submission.find({ submittedAt: { $gte: fiveYearsAgo } });
+      
+      for (let i = 0; i < 5; i++) {
+        const year = fiveYearsAgo.getFullYear() + i;
+        
+        const count = recentSubmissions.filter(s => {
+          const sDate = new Date(s.submittedAt || s.createdAt);
+          return sDate.getFullYear() === year;
+        }).length;
+        
+        chartData.push({ name: `${year}`, submissions: count });
+      }
     }
 
     // ---------------------------------------------------------
