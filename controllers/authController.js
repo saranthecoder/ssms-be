@@ -21,6 +21,12 @@ const loginUser = async (req, res) => {
         profileImage: user.profileImage,
         rollNumber: user.rollNumber,
         isProfileComplete: user.isProfileComplete,
+        phone: user.phone,
+        github: user.github,
+        linkedin: user.linkedin,
+        portfolio: user.portfolio,
+        leetcode: user.leetcode,
+        hackerrank: user.hackerrank,
       });
     } else {
       res.status(401).json({ message: 'Invalid email or password' });
@@ -61,6 +67,12 @@ const registerUser = async (req, res) => {
         profileImage: user.profileImage,
         rollNumber: user.rollNumber,
         isProfileComplete: user.isProfileComplete,
+        phone: user.phone,
+        github: user.github,
+        linkedin: user.linkedin,
+        portfolio: user.portfolio,
+        leetcode: user.leetcode,
+        hackerrank: user.hackerrank,
       });
     } else {
       res.status(400).json({ message: 'Invalid user data' });
