@@ -137,7 +137,7 @@ const autoEvaluateSubmissions = async (req, res) => {
       dueDate.setHours(23, 59, 59, 999);
 
       let marksObtained = task.maxMarks;
-      let feedback = 'Auto-evaluated: Full marks. Submitted on time.';
+      let feedback = 'Full marks. Submitted on time.';
 
       if (submissionDate > dueDate) {
         const delayMs = submissionDate - dueDate;
@@ -145,7 +145,7 @@ const autoEvaluateSubmissions = async (req, res) => {
         
         if (delayHours > 0) {
           marksObtained = Math.max(0, task.maxMarks - delayHours);
-          feedback = `Auto-evaluated: Submitted late by ${delayHours} hour(s). Marks reduced accordingly.`;
+          feedback = `Submitted late by ${delayHours} hour(s). Marks reduced accordingly.`;
         }
       }
 
