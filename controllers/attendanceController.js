@@ -5,6 +5,42 @@ const Attendance = require('../models/Attendance');
 // @access  Private (Student)
 const checkIn = async (req, res) => {
   try {
+    const Enrollment = require('../models/Enrollment');
+    const Batch = require('../models/Batch');
+
+    // Get current time in HH:MM format
+    const now = new Date();
+    const hours = String(now.getHours()).padStart(2, '0');
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const currentTimeStr = `${hours}:${minutes}`;
+
+    // Verify against batch allowed times
+    const myEnrollments = await Enrollment.find({ studentId: req.user._id, status: 'approved' }).populate('batchId');
+    const activeBatches = myEnrollments.map(e => e.batchId).filter(b => b.status === 'Active');
+
+    if (activeBatches.length > 0) {
+      let isAllowed = false;
+      let hasTimeRestrictions = false;
+
+      for (const batch of activeBatches) {
+        if (batch.checkInTime && batch.checkOutTime) {
+          hasTimeRestrictions = true;
+          if (currentTimeStr >= batch.checkInTime && currentTimeStr < batch.checkOutTime) {
+            isAllowed = true;
+            break;
+          }
+        } else {
+          // If a batch has no restrictions, they are allowed to check in anytime for that batch
+          isAllowed = true;
+          break;
+        }
+      }
+
+      if (hasTimeRestrictions && !isAllowed) {
+        return res.status(400).json({ message: 'Check-in is currently restricted outside of your batch scheduled hours.' });
+      }
+    }
+
     const date = new Date();
     const dateStr = new Date(date.getTime() - (date.getTimezoneOffset() * 60000)).toISOString().split('T')[0];
 

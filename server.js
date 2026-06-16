@@ -129,7 +129,68 @@ cron.schedule('0 0 * * *', async () => {
   }
 });
 
-// Run every hour at minute 0
+// Auto Check-Out Cron Job - runs every minute
+cron.schedule('* * * * *', async () => {
+  try {
+    const Attendance = require('./models/Attendance');
+    const Enrollment = require('./models/Enrollment');
+    const Batch = require('./models/Batch');
+
+    const now = new Date();
+    const hours = String(now.getHours()).padStart(2, '0');
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const currentTimeStr = `${hours}:${minutes}`;
+
+    // Find all active attendance records
+    const activeRecords = await Attendance.find({ isActive: true });
+
+    for (const record of activeRecords) {
+      // Find the student's active batches
+      const enrollments = await Enrollment.find({ studentId: record.studentId, status: 'approved' }).populate('batchId');
+      const activeBatches = enrollments.map(e => e.batchId).filter(b => b.status === 'Active');
+
+      if (activeBatches.length > 0) {
+        let shouldCheckout = false;
+
+        // If ALL active batches with restrictions have passed their checkOutTime, we should check them out
+        // Or if there's only one batch and it has a checkout time that passed
+        // We'll check them out if NONE of their batches currently allow checkin/active session
+        let isAnyBatchAllowing = false;
+
+        for (const batch of activeBatches) {
+          if (batch.checkInTime && batch.checkOutTime) {
+            if (currentTimeStr >= batch.checkInTime && currentTimeStr < batch.checkOutTime) {
+              isAnyBatchAllowing = true;
+              break;
+            }
+          } else {
+            // Batch has no restrictions, so always allowed
+            isAnyBatchAllowing = true;
+            break;
+          }
+        }
+
+        if (!isAnyBatchAllowing) {
+          shouldCheckout = true;
+        }
+
+        if (shouldCheckout) {
+          // Check them out
+          const durationMs = now.getTime() - new Date(record.lastCheckInTime).getTime();
+          record.sessionDurationSeconds += Math.floor(durationMs / 1000);
+          record.checkOutTime = now;
+          record.isActive = false;
+          await record.save();
+          console.log(`Auto checked out student ${record.studentId} as their batch time ended.`);
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Error running auto-checkout cron job:', error);
+  }
+});
+
+// Leetcode Deadline Cron Job - runs every hour
 cron.schedule('0 * * * *', async () => {
   try {
     const expiredProblems = await Leetcode.find({

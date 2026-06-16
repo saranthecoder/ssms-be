@@ -24,6 +24,14 @@ const batchSchema = new mongoose.Schema({
     type: String,
     enum: ['Active', 'Completed', 'Upcoming'],
     default: 'Upcoming'
+  },
+  checkInTime: {
+    type: String, // format "HH:MM" e.g., "09:00"
+    default: ''
+  },
+  checkOutTime: {
+    type: String, // format "HH:MM" e.g., "18:00"
+    default: ''
   }
 }, {
   timestamps: true
