@@ -112,8 +112,12 @@ const getGradeBySubmission = async (req, res) => {
 // @access  Private/Admin
 const autoEvaluateSubmissions = async (req, res) => {
   try {
-    // 1. Find all pending submissions
-    const pendingSubmissions = await Submission.find({ status: 'submitted' }).populate('taskId');
+    // 1. Find pending submissions (all, or just one if specified)
+    const query = { status: 'submitted' };
+    if (req.body.submissionId) {
+      query._id = req.body.submissionId;
+    }
+    const pendingSubmissions = await Submission.find(query).populate('taskId');
     
     if (pendingSubmissions.length === 0) {
       return res.status(200).json({ message: 'No pending submissions to evaluate', count: 0 });
@@ -127,7 +131,10 @@ const autoEvaluateSubmissions = async (req, res) => {
       if (!task) continue; // Safety check
 
       const submissionDate = new Date(submission.submittedAt || submission.createdAt);
+      
+      // Set dueDate to 23:59:59 of that day
       const dueDate = new Date(task.dueDate);
+      dueDate.setHours(23, 59, 59, 999);
 
       let marksObtained = task.maxMarks;
       let feedback = 'Auto-evaluated: Full marks. Submitted on time.';
