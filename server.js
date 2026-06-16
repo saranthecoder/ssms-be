@@ -114,12 +114,12 @@ cron.schedule('0 0 * * *', async () => {
       // Compute final status for the past day
       if (record.isLeave) {
         record.status = 'Leave';
-      } else if (record.sessionDurationSeconds >= 36000 && record.sessionDurationSeconds <= 43200) {
-        record.status = 'Present'; // 10 to 12 hours
-      } else if (record.sessionDurationSeconds > 43200) {
-        record.status = 'Invalid'; // Over 12 hours
+      } else if (record.sessionDurationSeconds >= 28800 && record.sessionDurationSeconds <= 36000) {
+        record.status = 'Present'; // 8 to 10 hours
+      } else if (record.sessionDurationSeconds > 36000) {
+        record.status = 'Invalid'; // Over 10 hours
       } else {
-        record.status = 'Absent'; // Less than 10 hours
+        record.status = 'Absent'; // Less than 8 hours
       }
 
       await record.save();
@@ -137,8 +137,9 @@ cron.schedule('* * * * *', async () => {
     const Batch = require('./models/Batch');
 
     const now = new Date();
-    const hours = String(now.getHours()).padStart(2, '0');
-    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const istTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+    const hours = String(istTime.getHours()).padStart(2, '0');
+    const minutes = String(istTime.getMinutes()).padStart(2, '0');
     const currentTimeStr = `${hours}:${minutes}`;
 
     // Find all active attendance records

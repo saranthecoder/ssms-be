@@ -10,13 +10,15 @@ const checkIn = async (req, res) => {
 
     // Get current time in HH:MM format
     const now = new Date();
-    const hours = String(now.getHours()).padStart(2, '0');
-    const minutes = String(now.getMinutes()).padStart(2, '0');
+    // Force IST timezone for currentTimeStr
+    const istTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+    const hours = String(istTime.getHours()).padStart(2, '0');
+    const minutes = String(istTime.getMinutes()).padStart(2, '0');
     const currentTimeStr = `${hours}:${minutes}`;
 
     // Verify against batch allowed times
     const myEnrollments = await Enrollment.find({ studentId: req.user._id, status: 'approved' }).populate('batchId');
-    const activeBatches = myEnrollments.map(e => e.batchId).filter(b => b.status === 'Active');
+    const activeBatches = myEnrollments.map(e => e.batchId).filter(b => b && b.status === 'Active');
 
     if (activeBatches.length > 0) {
       let isAllowed = false;
