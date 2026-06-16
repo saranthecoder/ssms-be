@@ -107,9 +107,72 @@ const getGradeBySubmission = async (req, res) => {
   }
 };
 
+// @desc    Auto evaluate pending submissions
+// @route   POST /api/grades/auto-evaluate
+// @access  Private/Admin
+const autoEvaluateSubmissions = async (req, res) => {
+  try {
+    // 1. Find all pending submissions
+    const pendingSubmissions = await Submission.find({ status: 'submitted' }).populate('taskId');
+    
+    if (pendingSubmissions.length === 0) {
+      return res.status(200).json({ message: 'No pending submissions to evaluate', count: 0 });
+    }
+
+    let evaluatedCount = 0;
+
+    // 2. Iterate through and grade
+    for (const submission of pendingSubmissions) {
+      const task = submission.taskId;
+      if (!task) continue; // Safety check
+
+      const submissionDate = new Date(submission.submittedAt || submission.createdAt);
+      const dueDate = new Date(task.dueDate);
+
+      let marksObtained = task.maxMarks;
+      let feedback = 'Auto-evaluated: Full marks. Submitted on time.';
+
+      if (submissionDate > dueDate) {
+        const delayMs = submissionDate - dueDate;
+        const delayHours = Math.floor(delayMs / (1000 * 60 * 60));
+        
+        if (delayHours > 0) {
+          marksObtained = Math.max(0, task.maxMarks - delayHours);
+          feedback = `Auto-evaluated: Submitted late by ${delayHours} hour(s). Marks reduced accordingly.`;
+        }
+      }
+
+      // Check if grade already exists to avoid duplicates
+      const gradeExists = await Grade.findOne({ submissionId: submission._id });
+      if (!gradeExists) {
+        // 3. Create Grade
+        await Grade.create({
+          submissionId: submission._id,
+          marksObtained,
+          feedback,
+          reviewedBy: req.user._id
+        });
+
+        // 4. Update Submission status
+        submission.status = 'graded';
+        await submission.save();
+
+        evaluatedCount++;
+      }
+    }
+
+    res.status(200).json({ message: `Successfully auto-evaluated ${evaluatedCount} submissions`, count: evaluatedCount });
+
+  } catch (error) {
+    console.error('Error in autoEvaluateSubmissions:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   addGrade,
   updateGrade,
   getStudentGrades,
-  getGradeBySubmission
+  getGradeBySubmission,
+  autoEvaluateSubmissions
 };
