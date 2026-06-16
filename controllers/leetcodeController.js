@@ -132,8 +132,9 @@ const submitSolution = async (req, res) => {
       user.lastLeetcodeSubmissionDate = now;
     }
 
-    // Always increment total submissions for a brand new submission
-    user.totalLeetcodeSubmissions = (user.totalLeetcodeSubmissions || 0) + 1;
+    // Compute exact total submissions from DB to prevent out-of-sync errors
+    const totalSubmissions = await LeetcodeSubmission.countDocuments({ studentId: req.user._id });
+    user.totalLeetcodeSubmissions = totalSubmissions;
     await user.save();
 
     res.status(201).json({

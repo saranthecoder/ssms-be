@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const LeetcodeSubmission = require('../models/LeetcodeSubmission');
 const generateToken = require('../utils/generateToken');
 
 // @desc    Auth user & get token
@@ -61,6 +62,13 @@ const registerUser = async (req, res) => {
     if (user) {
       generateToken(res, user._id);
 
+      const totalSubmissions = await LeetcodeSubmission.countDocuments({ studentId: user._id });
+      // Update the user document if it's out of sync
+      if (user.totalLeetcodeSubmissions !== totalSubmissions) {
+        user.totalLeetcodeSubmissions = totalSubmissions;
+        await user.save();
+      }
+
       res.status(201).json({
         _id: user._id,
         name: user.name,
@@ -76,7 +84,7 @@ const registerUser = async (req, res) => {
         leetcode: user.leetcode,
         hackerrank: user.hackerrank,
         leetcodeStreak: user.leetcodeStreak,
-        totalLeetcodeSubmissions: user.totalLeetcodeSubmissions,
+        totalLeetcodeSubmissions: totalSubmissions,
       });
     } else {
       res.status(400).json({ message: 'Invalid user data' });
@@ -107,6 +115,12 @@ const getUserProfile = async (req, res) => {
     const user = await User.findById(req.user._id);
 
     if (user) {
+      const totalSubmissions = await LeetcodeSubmission.countDocuments({ studentId: user._id });
+      if (user.totalLeetcodeSubmissions !== totalSubmissions) {
+        user.totalLeetcodeSubmissions = totalSubmissions;
+        await user.save();
+      }
+
       res.json({
         _id: user._id,
         name: user.name,
@@ -122,7 +136,7 @@ const getUserProfile = async (req, res) => {
         leetcode: user.leetcode,
         hackerrank: user.hackerrank,
         leetcodeStreak: user.leetcodeStreak,
-        totalLeetcodeSubmissions: user.totalLeetcodeSubmissions,
+        totalLeetcodeSubmissions: totalSubmissions,
       });
     } else {
       res.status(404).json({ message: 'User not found' });
