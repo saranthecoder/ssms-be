@@ -136,7 +136,13 @@ const submitSolution = async (req, res) => {
     user.totalLeetcodeSubmissions = (user.totalLeetcodeSubmissions || 0) + 1;
     await user.save();
 
-    res.status(201).json(submission);
+    res.status(201).json({
+      submission,
+      user: {
+        leetcodeStreak: user.leetcodeStreak,
+        totalLeetcodeSubmissions: user.totalLeetcodeSubmissions
+      }
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
