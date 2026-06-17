@@ -225,6 +225,30 @@ const getAllStudents = async (req, res) => {
   }
 };
 
+// @desc    Admin update student password
+// @route   PUT /api/auth/students/:id/password
+// @access  Private/Admin
+const adminUpdateStudentPassword = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+
+    if (user && user.role === 'student') {
+      if (!req.body.password || req.body.password.length < 6) {
+        return res.status(400).json({ message: 'Password must be at least 6 characters long' });
+      }
+
+      user.password = req.body.password;
+      await user.save();
+
+      res.json({ message: 'Student password updated successfully' });
+    } else {
+      res.status(404).json({ message: 'Student not found' });
+    }
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   loginUser,
   registerUser,
@@ -232,4 +256,5 @@ module.exports = {
   getUserProfile,
   updateUserProfile,
   getAllStudents,
+  adminUpdateStudentPassword,
 };

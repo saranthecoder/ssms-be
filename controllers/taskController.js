@@ -109,30 +109,34 @@ const getBatchTrackerData = async (req, res) => {
   try {
     const { batchId } = req.params;
     
-    // First, find all approved enrollments for this batch
     const Enrollment = require('../models/Enrollment');
-    const enrollments = await Enrollment.find({ batchId, status: 'approved' }).populate('studentId', 'name rollNumber email');
+    const Leetcode = require('../models/Leetcode');
     
-    // Extract the populated student objects
+    // Concurrently load batch enrollments, tasks and leetcode problem definitions
+    const [enrollments, tasks, leetcodeProblems] = await Promise.all([
+      Enrollment.find({ batchId, status: 'approved' }).populate('studentId', 'name rollNumber email').select('studentId'),
+      Task.find({ batchId }).sort({ dueDate: 1 }).select('title category dueDate'),
+      Leetcode.find({ batchId }).sort({ deadline: 1 }).select('title deadline createdAt')
+    ]);
+    
     const students = enrollments.map(e => e.studentId).filter(s => s !== null);
     const studentIds = students.map(s => s._id);
+    const taskIds = tasks.map(t => t._id);
+    const problemIds = leetcodeProblems.map(p => p._id);
     
-    // Get Tasks
-    const tasks = await Task.find({ batchId }).sort({ dueDate: 1 });
-    const submissions = await Submission.find({
-      taskId: { $in: tasks.map(t => t._id) },
-      studentId: { $in: studentIds }
-    });
-    
-    // Get LeetCode problems
-    const Leetcode = require('../models/Leetcode');
     const LeetcodeSubmission = require('../models/LeetcodeSubmission');
     
-    const leetcodeProblems = await Leetcode.find({ batchId }).sort({ deadline: 1 });
-    const leetcodeSubmissions = await LeetcodeSubmission.find({
-      problemId: { $in: leetcodeProblems.map(p => p._id) },
-      studentId: { $in: studentIds }
-    });
+    // Concurrently load submissions and LeetCode submissions with projection
+    const [submissions, leetcodeSubmissions] = await Promise.all([
+      Submission.find({
+        taskId: { $in: taskIds },
+        studentId: { $in: studentIds }
+      }).select('taskId studentId status'),
+      LeetcodeSubmission.find({
+        problemId: { $in: problemIds },
+        studentId: { $in: studentIds }
+      }).select('problemId studentId')
+    ]);
     
     res.json({ students, tasks, submissions, leetcodeProblems, leetcodeSubmissions });
   } catch (error) {

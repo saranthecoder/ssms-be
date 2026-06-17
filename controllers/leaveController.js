@@ -44,7 +44,7 @@ const getMyLeaves = async (req, res) => {
 const getAllLeaves = async (req, res) => {
   try {
     const leaves = await Leave.find()
-      .populate('studentId', 'name email rollNumber')
+      .populate('studentId', 'name email rollNumber batch')
       .sort({ createdAt: -1 });
     res.json(leaves);
   } catch (error) {

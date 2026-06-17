@@ -225,11 +225,70 @@ const getMyAttendanceSummary = async (req, res) => {
   }
 };
 
+// @desc    Admin check-out specific student
+// @route   PUT /api/attendance/admin/checkout/:id
+// @access  Private/Admin
+const adminCheckOutStudent = async (req, res) => {
+  try {
+    const attendance = await Attendance.findById(req.params.id);
+
+    if (!attendance) {
+      return res.status(404).json({ message: 'Session not found' });
+    }
+
+    if (attendance.isActive) {
+      const now = Date.now();
+      const durationMs = now - new Date(attendance.lastCheckInTime).getTime();
+      attendance.sessionDurationSeconds += Math.floor(durationMs / 1000);
+      
+      attendance.checkOutTime = now;
+      attendance.isActive = false;
+      await attendance.save();
+    }
+
+    res.json(attendance);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Admin check-out all active students
+// @route   PUT /api/attendance/admin/checkout-all
+// @access  Private/Admin
+const adminCheckOutAll = async (req, res) => {
+  try {
+    const { studentIds } = req.body;
+    let query = { isActive: true };
+    
+    if (studentIds && Array.isArray(studentIds) && studentIds.length > 0) {
+      query.studentId = { $in: studentIds };
+    }
+
+    const activeSessions = await Attendance.find(query);
+    const now = Date.now();
+
+    for (let attendance of activeSessions) {
+      const durationMs = now - new Date(attendance.lastCheckInTime).getTime();
+      attendance.sessionDurationSeconds += Math.floor(durationMs / 1000);
+      
+      attendance.checkOutTime = now;
+      attendance.isActive = false;
+      await attendance.save();
+    }
+
+    res.json({ message: `Successfully checked out ${activeSessions.length} students` });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   checkIn,
   checkOut,
   getAllAttendance,
   getMyAttendance,
   getAttendanceSummary,
-  getMyAttendanceSummary
+  getMyAttendanceSummary,
+  adminCheckOutStudent,
+  adminCheckOutAll
 };
