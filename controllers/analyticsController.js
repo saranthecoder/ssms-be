@@ -19,56 +19,56 @@ const getStudentAnalytics = async (req, res) => {
       return res.status(403).json({ message: 'Not authorized' });
     }
 
-    // Get all enrollments for student
-    const enrollments = await Enrollment.find({ studentId, status: 'approved' });
+    // Get all enrollments for student (select only batchId)
+    const enrollments = await Enrollment.find({ studentId, status: 'approved' }).select('batchId');
     const batchIds = enrollments.map(e => e.batchId);
 
-    // Get all tasks assigned to these batches
-    const totalTasks = await Task.countDocuments({ batchId: { $in: batchIds } });
+    // Run first batch of queries in parallel
+    const [
+      totalTasks,
+      submissions,
+      activeQuizzes,
+      recentMessagesList,
+      allBatchesCount,
+      activeBatchesList,
+      pendingLeavesCount,
+      latestLeave,
+      newTasks,
+      newQuizzes,
+      leaveUpdates
+    ] = await Promise.all([
+      Task.countDocuments({ batchId: { $in: batchIds } }),
+      Submission.find({ studentId }).select('_id taskId status createdAt updatedAt').populate('taskId', 'title maxMarks'),
+      Quiz.countDocuments({ 
+        batchId: { $in: batchIds }, 
+        status: { $in: ['published', 'active'] } 
+      }),
+      Message.find({
+        batchId: { $in: batchIds },
+        senderId: { $ne: studentId },
+      }).sort({ createdAt: -1 }).limit(3).populate('senderId', 'name').select('senderId text createdAt'),
+      Batch.countDocuments({ status: { $in: ['Active', 'Upcoming'] } }),
+      Batch.find({ _id: { $in: batchIds } }).limit(3).select('batchName status'),
+      Leave.countDocuments({ studentId, status: 'pending' }),
+      Leave.findOne({ studentId }).sort({ createdAt: -1 }).select('date reason status createdAt'),
+      Task.find({ batchId: { $in: batchIds } }).sort({ createdAt: -1 }).limit(5).select('title createdAt'),
+      Quiz.find({ isActive: true }).sort({ createdAt: -1 }).limit(3).select('title createdAt'),
+      Leave.find({ studentId, status: { $ne: 'pending' } }).sort({ updatedAt: -1 }).limit(3).select('date reason status updatedAt')
+    ]);
 
-    // Get all submissions by the student
-    const submissions = await Submission.find({ studentId }).populate('taskId', 'title maxMarks');
     const completedTasks = submissions.length;
-
     const taskCompletionRate = totalTasks === 0 ? 0 : Math.round((completedTasks / totalTasks) * 100);
-
-    // Get Active Quizzes (Published or Active status) for the student's batches
-    const activeQuizzes = await Quiz.countDocuments({ 
-      batchId: { $in: batchIds }, 
-      status: { $in: ['published', 'active'] } 
-    });
-
-    // Get Recent Chats (messages in the last 24h not sent by the student)
-    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const recentMessagesList = await Message.find({
-      batchId: { $in: batchIds },
-      senderId: { $ne: studentId },
-    }).sort({ createdAt: -1 }).limit(3).populate('senderId', 'name');
     const recentChats = recentMessagesList.length;
-
-    // Batches data
     const myBatchesCount = enrollments.length;
-    const allBatchesCount = await Batch.countDocuments({ status: { $in: ['Active', 'Upcoming'] } });
     const availableBatchesCount = Math.max(0, allBatchesCount - myBatchesCount);
-    const activeBatchesList = await Batch.find({ _id: { $in: batchIds } }).limit(3).select('batchName status');
 
-    // Leaves data
-    let pendingLeavesCount = 0;
-    let latestLeave = null;
-    try {
-      const Leave = require('../models/Leave');
-      pendingLeavesCount = await Leave.countDocuments({ studentId, status: 'pending' });
-      latestLeave = await Leave.findOne({ studentId }).sort({ createdAt: -1 });
-    } catch (err) {
-      console.log('Leave model might not exist or error fetching leaves', err);
-    }
-
-    // Get grades
+    // Get grades for these submissionIds
     const submissionIds = submissions.map(s => s._id);
     const grades = await Grade.find({ submissionId: { $in: submissionIds } }).populate({
       path: 'submissionId',
+      select: 'taskId',
       populate: { path: 'taskId', select: 'maxMarks title' }
-    });
+    }).select('submissionId marksObtained reviewedAt createdAt');
 
     let totalMarksObtained = 0;
     let totalMaxMarks = 0;
@@ -86,10 +86,7 @@ const getStudentAnalytics = async (req, res) => {
     if (averageScore >= 80) performanceTrend = 'Improving';
     else if (averageScore >= 60) performanceTrend = 'Stable';
 
-    // ---------------------------------------------------------
-    // Chart Data (Student Performance Trend)
-    // ---------------------------------------------------------
-    // Get up to 7 most recent grades
+    // Chart Data (Student Performance Trend) - Up to 7 most recent grades
     const sortedGrades = [...grades].sort((a, b) => new Date(a.reviewedAt) - new Date(b.reviewedAt));
     const recentGrades = sortedGrades.slice(-7);
     
@@ -102,10 +99,7 @@ const getStudentAnalytics = async (req, res) => {
       };
     });
 
-    // ---------------------------------------------------------
     // Notifications (Recent Activity)
-    // ---------------------------------------------------------
-    const newTasks = await Task.find({ batchId: { $in: batchIds } }).sort({ createdAt: -1 }).limit(5);
     const latestGrades = [...grades].sort((a, b) => new Date(b.reviewedAt) - new Date(a.reviewedAt)).slice(0, 5);
     const resubmitSubmissions = submissions.filter(s => s.status === 'resubmit');
 
@@ -138,10 +132,7 @@ const getStudentAnalytics = async (req, res) => {
       });
     });
     
-    // Add Quiz Notifications
-    const newQuizzes = await Quiz.find({ isActive: true }).sort({ createdAt: -1 }).limit(3);
     newQuizzes.forEach(q => {
-      // Only notify if created within the last 7 days
       if (new Date() - new Date(q.createdAt) < 7 * 24 * 60 * 60 * 1000) {
         notifications.push({
           id: 'nq_' + q._id,
@@ -153,10 +144,7 @@ const getStudentAnalytics = async (req, res) => {
       }
     });
 
-    // Add Leave Notifications
-    const leaveUpdates = await Leave.find({ studentId: req.params.id, status: { $ne: 'pending' } }).sort({ updatedAt: -1 }).limit(3);
     leaveUpdates.forEach(l => {
-      // Only notify if updated recently (last 7 days)
       if (new Date() - new Date(l.updatedAt) < 7 * 24 * 60 * 60 * 1000) {
         notifications.push({
           id: 'nl_' + l._id,
@@ -169,7 +157,7 @@ const getStudentAnalytics = async (req, res) => {
     });
 
     notifications.sort((a, b) => new Date(b.time) - new Date(a.time));
-    notifications = notifications.slice(0, 10); // Top 10 recent events
+    notifications = notifications.slice(0, 10);
 
     res.json({
       totalTasks,
@@ -196,36 +184,68 @@ const getStudentAnalytics = async (req, res) => {
   }
 };
 
-// @desc    Get Admin Dashboard Stats
-// @route   GET /api/analytics/dashboard
-// @access  Private/Admin
 const getAdminDashboardStats = async (req, res) => {
   try {
-    const totalStudents = await User.countDocuments({ role: 'student' });
-    const totalBatches = await Batch.countDocuments();
-    const totalTasks = await Task.countDocuments();
-    
-    const totalSubmissions = await Submission.countDocuments();
-    const totalGrades = await Grade.countDocuments();
-    
-    const pendingReviews = totalSubmissions - totalGrades;
-
     const { timeframe = 'daily' } = req.query;
 
-    // ---------------------------------------------------------
-    // Chart Data (Submission Trend)
-    // ---------------------------------------------------------
-    const chartData = [];
-
+    let startDate;
     if (timeframe === 'daily') {
-      const sevenDaysAgo = new Date();
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-      sevenDaysAgo.setHours(0, 0, 0, 0);
+      startDate = new Date();
+      startDate.setDate(startDate.getDate() - 6);
+      startDate.setHours(0, 0, 0, 0);
+    } else if (timeframe === 'weekly') {
+      startDate = new Date();
+      startDate.setDate(startDate.getDate() - 27);
+      startDate.setHours(0, 0, 0, 0);
+    } else if (timeframe === 'monthly') {
+      startDate = new Date();
+      startDate.setMonth(startDate.getMonth() - 11);
+      startDate.setDate(1);
+      startDate.setHours(0, 0, 0, 0);
+    } else if (timeframe === 'yearly') {
+      startDate = new Date();
+      startDate.setFullYear(startDate.getFullYear() - 4);
+      startDate.setMonth(0, 1);
+      startDate.setHours(0, 0, 0, 0);
+    }
 
-      const recentSubmissions = await Submission.find({ submittedAt: { $gte: sevenDaysAgo } });
-      
+    const [
+      totalStudents,
+      totalBatches,
+      totalTasks,
+      totalSubmissions,
+      totalGrades,
+      recentSubmissions,
+      latestTasks,
+      latestSubs,
+      pendingLeaves,
+      pendingEnrollmentsCount,
+      pendingEnrollments
+    ] = await Promise.all([
+      User.countDocuments({ role: 'student' }),
+      Batch.countDocuments(),
+      Task.countDocuments(),
+      Submission.countDocuments(),
+      Grade.countDocuments(),
+      Submission.find({
+        $or: [
+          { submittedAt: { $gte: startDate } },
+          { createdAt: { $gte: startDate } }
+        ]
+      }).select('submittedAt createdAt'),
+      Task.find().sort({ createdAt: -1 }).limit(5).populate('batchId', 'batchName').select('title batchId createdAt'),
+      Submission.find().sort({ submittedAt: -1 }).limit(5).populate('studentId', 'name').populate('taskId', 'title').select('studentId taskId submittedAt createdAt'),
+      Leave.find({ status: 'pending' }).sort({ createdAt: -1 }).limit(3).populate('studentId', 'name').select('studentId date reason createdAt'),
+      Enrollment.countDocuments({ status: 'pending' }),
+      Enrollment.find({ status: 'pending' }).sort({ createdAt: -1 }).limit(3).populate('studentId', 'name').populate('batchId', 'batchName').select('studentId batchId status createdAt')
+    ]);
+
+    const pendingReviews = totalSubmissions - totalGrades;
+
+    const chartData = [];
+    if (timeframe === 'daily') {
       for (let i = 0; i < 7; i++) {
-        const d = new Date(sevenDaysAgo);
+        const d = new Date(startDate);
         d.setDate(d.getDate() + i);
         const dateString = d.toLocaleDateString('en-US', { weekday: 'short' });
         
@@ -237,14 +257,8 @@ const getAdminDashboardStats = async (req, res) => {
         chartData.push({ name: dateString, submissions: count });
       }
     } else if (timeframe === 'weekly') {
-      const fourWeeksAgo = new Date();
-      fourWeeksAgo.setDate(fourWeeksAgo.getDate() - 27);
-      fourWeeksAgo.setHours(0, 0, 0, 0);
-
-      const recentSubmissions = await Submission.find({ submittedAt: { $gte: fourWeeksAgo } });
-      
       for (let i = 0; i < 4; i++) {
-        const dStart = new Date(fourWeeksAgo);
+        const dStart = new Date(startDate);
         dStart.setDate(dStart.getDate() + (i * 7));
         const dEnd = new Date(dStart);
         dEnd.setDate(dEnd.getDate() + 6);
@@ -257,15 +271,8 @@ const getAdminDashboardStats = async (req, res) => {
         chartData.push({ name: `Week ${i + 1}`, submissions: count });
       }
     } else if (timeframe === 'monthly') {
-      const twelveMonthsAgo = new Date();
-      twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 11);
-      twelveMonthsAgo.setDate(1);
-      twelveMonthsAgo.setHours(0, 0, 0, 0);
-
-      const recentSubmissions = await Submission.find({ submittedAt: { $gte: twelveMonthsAgo } });
-      
       for (let i = 0; i < 12; i++) {
-        const d = new Date(twelveMonthsAgo);
+        const d = new Date(startDate);
         d.setMonth(d.getMonth() + i);
         const monthString = d.toLocaleDateString('en-US', { month: 'short' });
         
@@ -277,15 +284,8 @@ const getAdminDashboardStats = async (req, res) => {
         chartData.push({ name: monthString, submissions: count });
       }
     } else if (timeframe === 'yearly') {
-      const fiveYearsAgo = new Date();
-      fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 4);
-      fiveYearsAgo.setMonth(0, 1);
-      fiveYearsAgo.setHours(0, 0, 0, 0);
-
-      const recentSubmissions = await Submission.find({ submittedAt: { $gte: fiveYearsAgo } });
-      
       for (let i = 0; i < 5; i++) {
-        const year = fiveYearsAgo.getFullYear() + i;
+        const year = startDate.getFullYear() + i;
         
         const count = recentSubmissions.filter(s => {
           const sDate = new Date(s.submittedAt || s.createdAt);
@@ -295,12 +295,6 @@ const getAdminDashboardStats = async (req, res) => {
         chartData.push({ name: `${year}`, submissions: count });
       }
     }
-
-    // ---------------------------------------------------------
-    // Notifications (Recent Activity)
-    // ---------------------------------------------------------
-    const latestTasks = await Task.find().sort({ createdAt: -1 }).limit(5).populate('batchId', 'batchName');
-    const latestSubs = await Submission.find().sort({ submittedAt: -1 }).limit(5).populate('studentId', 'name').populate('taskId', 'title');
 
     let notifications = [];
     latestTasks.forEach(t => {
@@ -322,8 +316,6 @@ const getAdminDashboardStats = async (req, res) => {
       });
     });
     
-    // Add pending leaves notifications
-    const pendingLeaves = await Leave.find({ status: 'pending' }).sort({ createdAt: -1 }).limit(3).populate('studentId', 'name');
     pendingLeaves.forEach(l => {
       notifications.push({
         id: 'pl_' + l._id,
@@ -334,14 +326,6 @@ const getAdminDashboardStats = async (req, res) => {
       });
     });
 
-    // Add new join requests notifications
-    const pendingEnrollmentsCount = await Enrollment.countDocuments({ status: 'pending' });
-    const pendingEnrollments = await Enrollment.find({ status: 'pending' })
-      .sort({ createdAt: -1 })
-      .limit(3)
-      .populate('studentId', 'name')
-      .populate('batchId', 'batchName');
-      
     pendingEnrollments.forEach(e => {
       notifications.push({
         id: 'jr_' + e._id,
@@ -371,32 +355,33 @@ const getAdminDashboardStats = async (req, res) => {
   }
 };
 
-// @desc    Get Batch Analytics
-// @route   GET /api/analytics/batch/:batchId
-// @access  Private/Admin
 const getBatchAnalytics = async (req, res) => {
   try {
     const batchId = req.params.batchId;
 
-    const enrollments = await Enrollment.find({ batchId, status: 'approved' }).populate('studentId', 'name');
-    const tasks = await Task.find({ batchId });
-    const submissions = await Submission.find({ taskId: { $in: tasks.map(t => t._id) } });
-    const grades = await Grade.find({ submissionId: { $in: submissions.map(s => s._id) } });
+    const [enrollmentsCount, tasks] = await Promise.all([
+      Enrollment.countDocuments({ batchId, status: 'approved' }),
+      Task.find({ batchId }).select('_id')
+    ]);
+
+    const taskIds = tasks.map(t => t._id);
+
+    const submissions = await Submission.find({ taskId: { $in: taskIds } }).select('_id');
+    const submissionIds = submissions.map(s => s._id);
+
+    const gradesCount = await Grade.countDocuments({ submissionId: { $in: submissionIds } });
 
     res.json({
-      totalStudentsEnrolled: enrollments.length,
-      totalTasksAssigned: tasks.length,
-      totalSubmissionsReceived: submissions.length,
-      totalSubmissionsGraded: grades.length
+      totalStudentsEnrolled: enrollmentsCount,
+      totalTasksAssigned: taskIds.length,
+      totalSubmissionsReceived: submissionIds.length,
+      totalSubmissionsGraded: gradesCount
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// @desc    Get Batch Leaderboard
-// @route   GET /api/analytics/leaderboard/:batchId
-// @access  Private
 const getLeaderboard = async (req, res) => {
   try {
     const batchId = req.params.batchId;
@@ -404,16 +389,19 @@ const getLeaderboard = async (req, res) => {
     // Find all approved students in the batch
     const enrollments = await Enrollment.find({ batchId, status: 'approved' }).populate('studentId', 'name profileImage leetcodeStreak');
     
-    // Fetch all grades for submissions in tasks belonging to this batch
+    // Fetch tasks belonging to this batch
     const tasks = await Task.find({ batchId }).select('_id');
     const taskIds = tasks.map(t => t._id);
-    const submissions = await Submission.find({ taskId: { $in: taskIds } });
-    const submissionIds = submissions.map(s => s._id);
-    const grades = await Grade.find({ submissionId: { $in: submissionIds } });
 
-    // Fetch quiz scores for this batch
+    // Fetch quiz score details and submissions in parallel
     const QuizAttempt = require('../models/QuizAttempt');
-    const quizAttempts = await QuizAttempt.find({ batchId });
+    const [submissions, quizAttempts] = await Promise.all([
+      Submission.find({ taskId: { $in: taskIds } }).select('_id studentId taskId'),
+      QuizAttempt.find({ batchId }).select('studentId score')
+    ]);
+
+    const submissionIds = submissions.map(s => s._id);
+    const grades = await Grade.find({ submissionId: { $in: submissionIds } }).select('submissionId marksObtained');
 
     // Calculate score for each student
     const leaderboard = enrollments.map(e => {

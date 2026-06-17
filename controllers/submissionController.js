@@ -85,6 +85,7 @@ const getSubmissions = async (req, res) => {
     }
 
     const submissions = await Submission.find(query)
+      .select('-textContent')
       .populate('taskId', 'title maxMarks dueDate')
       .populate('studentId', 'name email profileImage');
 
