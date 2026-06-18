@@ -186,6 +186,8 @@ const getAttendanceSummary = async (req, res) => {
         firstCheckIn: log.checkInTime,
         lastCheckOut: log.checkOutTime,
         isActive: log.isActive,
+        isLeave: log.isLeave,
+        leaveHours: log.leaveHours,
         status: log.status
       };
     });
@@ -216,6 +218,8 @@ const getMyAttendanceSummary = async (req, res) => {
         firstCheckIn: log.checkInTime,
         lastCheckOut: log.checkOutTime,
         isActive: log.isActive,
+        isLeave: log.isLeave,
+        leaveHours: log.leaveHours,
         status: log.status
       };
     });
