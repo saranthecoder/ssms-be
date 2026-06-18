@@ -176,6 +176,7 @@ const getAttendanceSummary = async (req, res) => {
       }
       
       return {
+        _id: log._id,
         studentId: log.studentId?._id,
         name: log.studentId?.name || 'Unknown',
         email: log.studentId?.email,
@@ -282,6 +283,18 @@ const adminCheckOutAll = async (req, res) => {
   }
 };
 
+// @desc    Get count of active students
+// @route   GET /api/attendance/active-count
+// @access  Private (Student/Admin)
+const getActiveCount = async (req, res) => {
+  try {
+    const activeCount = await Attendance.countDocuments({ isActive: true });
+    res.json({ activeCount });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   checkIn,
   checkOut,
@@ -290,5 +303,6 @@ module.exports = {
   getAttendanceSummary,
   getMyAttendanceSummary,
   adminCheckOutStudent,
-  adminCheckOutAll
+  adminCheckOutAll,
+  getActiveCount
 };

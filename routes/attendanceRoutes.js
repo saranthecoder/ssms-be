@@ -8,10 +8,12 @@ const {
   getAttendanceSummary,
   getMyAttendanceSummary,
   adminCheckOutStudent,
-  adminCheckOutAll
+  adminCheckOutAll,
+  getActiveCount
 } = require('../controllers/attendanceController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
+router.get('/active-count', protect, getActiveCount);
 router.post('/checkin', protect, checkIn);
 router.post('/checkout/:id', protect, checkOut);
 router.get('/', protect, admin, getAllAttendance);
