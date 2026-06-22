@@ -13,8 +13,14 @@ module.exports = (io) => {
       let pin;
       
       if (quizState) {
+        // Clear cleanup timeout if it exists
+        if (quizState.cleanupTimeout) {
+          clearTimeout(quizState.cleanupTimeout);
+          delete quizState.cleanupTimeout;
+        }
         // If it exists, adopt it
         quizState.hostSocketId = socket.id;
+        quizState.hostConnected = true;
         quizState.title = title;
         quizState.batchId = batchId;
         
@@ -40,6 +46,7 @@ module.exports = (io) => {
           batchId,
           title,
           hostSocketId: socket.id,
+          hostConnected: true,
           status: 'lobby', // lobby, active, leaderboard, finished
           currentQuestionIndex: -1,
           players: [],
@@ -61,7 +68,24 @@ module.exports = (io) => {
         socket.emit('player-joined', quizState.players);
       }
       
-      // Removed 'quiz-available' broadcast here so that old unrefreshed frontend clients don't show the popup.
+      // If host is reconnecting during an ongoing game, sync them up
+      if (quizState.status === 'active' && quizState.questions && quizState.questions.length > 0) {
+        socket.emit('new-question', {
+          question: quizState.questions[quizState.currentQuestionIndex],
+          questionIndex: quizState.currentQuestionIndex,
+          totalQuestions: quizState.questions.length
+        });
+        // Also send current player answered state
+        const answeredCount = quizState.players.filter(p => p.currentAnswerTime > 0).length;
+        socket.emit('player-answered', { 
+          totalAnswers: answeredCount,
+          totalPlayers: quizState.players.length
+        });
+      } else if (quizState.status === 'leaderboard') {
+        socket.emit('show-leaderboard', { leaderboard: getLeaderboard(quizState) });
+      } else if (quizState.status === 'finished') {
+        socket.emit('game-finished', { quizId: quizState.quizId, leaderboard: getLeaderboard(quizState) });
+      }
     });
 
     // Admin starts the actual game
@@ -88,7 +112,7 @@ module.exports = (io) => {
         
         if (quiz.currentQuestionIndex >= quiz.questions.length) {
           quiz.status = 'finished';
-          io.to(pin).emit('game-finished', { leaderboard: getLeaderboard(quiz) });
+          io.to(pin).emit('game-finished', { quizId: quiz.quizId, leaderboard: getLeaderboard(quiz) });
         } else {
           quiz.status = 'active';
           sendQuestion(pin, quiz);
@@ -149,6 +173,7 @@ module.exports = (io) => {
         const existingPlayer = quiz.players.find(p => p.studentId === studentId);
         if (existingPlayer) {
           existingPlayer.socketId = socket.id;
+          existingPlayer.connected = true;
         } else {
           quiz.players.push({
             socketId: socket.id,
@@ -156,7 +181,8 @@ module.exports = (io) => {
             rollNumber,
             studentId,
             score: 0,
-            currentAnswerTime: 0
+            currentAnswerTime: 0,
+            connected: true
           });
         }
         
@@ -185,6 +211,21 @@ module.exports = (io) => {
             });
           } else if (quiz.status === 'leaderboard') {
             socket.emit('show-leaderboard', { leaderboard: getLeaderboard(quiz) });
+            
+            // Re-emit their answer result so they can see their correct/wrong review screen!
+            const currentQ = quiz.questions[quiz.currentQuestionIndex];
+            const correctAnswerText = currentQ ? currentQ.options[currentQ.correctOption] : '';
+            const sortedPlayers = [...quiz.players].sort((a, b) => b.score - a.score);
+            const currentRank = sortedPlayers.findIndex(x => x.studentId === studentId) + 1;
+            
+            socket.emit('answer-result', {
+              isCorrect: existingPlayer ? existingPlayer.lastAnswerCorrect || false : false,
+              pointsEarned: existingPlayer ? existingPlayer.lastPointsEarned || 0 : 0,
+              currentRank,
+              correctAnswerText,
+              correctOption: currentQ ? currentQ.correctOption : 0,
+              selectedOption: (existingPlayer && existingPlayer.lastSelectedOption !== undefined) ? existingPlayer.lastSelectedOption : -1
+            });
           }
         }
       } else {
@@ -244,18 +285,36 @@ module.exports = (io) => {
       // Check if it was a host
       for (const [pin, quiz] of activeQuizzes.entries()) {
         if (quiz.hostSocketId === socket.id) {
-          // Host left, end game
-          io.to(pin).emit('host-disconnected');
-          activeQuizzes.delete(pin);
+          // Host disconnected, don't delete immediately - give 15s grace period
+          quiz.hostConnected = false;
+          quiz.hostSocketId = null;
+          
+          if (quiz.cleanupTimeout) {
+            clearTimeout(quiz.cleanupTimeout);
+          }
+          
+          quiz.cleanupTimeout = setTimeout(() => {
+            console.log(`Host failed to reconnect within grace period. Cleaning up quiz ${pin}`);
+            io.to(pin).emit('host-disconnected');
+            activeQuizzes.delete(pin);
+            activeQuizzes.delete(quiz.quizId);
+          }, 15000);
+          
           break;
         } else {
           // Check if it was a player
-          const playerIndex = quiz.players.findIndex(p => p.socketId === socket.id);
-          if (playerIndex !== -1) {
-            quiz.players.splice(playerIndex, 1);
+          const player = quiz.players.find(p => p.socketId === socket.id);
+          if (player) {
+            player.connected = false;
+            
+            // Only remove from players array if we are still in lobby status
             if (quiz.status === 'lobby') {
-              io.to(quiz.hostSocketId).emit('player-joined', quiz.players);
+              quiz.players = quiz.players.filter(p => p.socketId !== socket.id);
+              if (quiz.hostSocketId) {
+                io.to(quiz.hostSocketId).emit('player-joined', quiz.players);
+              }
             }
+            break;
           }
         }
       }
@@ -319,18 +378,20 @@ module.exports = (io) => {
         correctOption: currentQ ? currentQ.correctOption : 0,
         selectedOption: p.lastSelectedOption !== undefined ? p.lastSelectedOption : -1
       });
-      // Reset for next question
-      p.lastAnswerCorrect = null;
-      p.lastPointsEarned = 0;
-      p.lastSelectedOption = undefined;
+      // Do NOT reset here so they can reconnect and sync during intermediate leaderboard screen
     });
   }
 
   function sendQuestion(pin, quiz) {
     const q = quiz.questions[quiz.currentQuestionIndex];
     
-    // Reset player answer times
-    quiz.players.forEach(p => p.currentAnswerTime = 0);
+    // Reset player answer times and question status
+    quiz.players.forEach(p => {
+      p.currentAnswerTime = 0;
+      p.lastAnswerCorrect = null;
+      p.lastPointsEarned = 0;
+      p.lastSelectedOption = undefined;
+    });
     
     // Send to host (with correct answer)
     io.to(quiz.hostSocketId).emit('new-question', {

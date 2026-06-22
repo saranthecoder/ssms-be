@@ -85,6 +85,9 @@ const deleteQuiz = async (req, res) => {
     const quiz = await Quiz.findById(req.params.id);
     if (!quiz) return res.status(404).json({ message: 'Quiz not found' });
 
+    // Delete associated score/attempts records
+    await QuizAttempt.deleteMany({ quizId: req.params.id });
+    
     await quiz.deleteOne();
     res.json({ message: 'Quiz removed' });
   } catch (error) {
