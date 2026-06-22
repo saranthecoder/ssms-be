@@ -16,7 +16,8 @@ const {
   uploadExcelQuestions,
   parseExcelQuestions,
   getQuizAttempts,
-  getStudentAttempts
+  getStudentAttempts,
+  saveLiveQuizAttempt
 } = require('../controllers/quizController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
@@ -45,6 +46,7 @@ router.post('/:id/upload-excel', protect, admin, upload.single('file'), uploadEx
 router.post('/:id/submit', protect, submitQuiz); // Student submits quiz
 
 router.route('/:id/attempts')
-  .get(protect, admin, getQuizAttempts); // Admin gets attempts for a quiz
+  .get(protect, admin, getQuizAttempts) // Admin gets attempts for a quiz
+  .post(protect, saveLiveQuizAttempt);   // Student saves live quiz score
 
 module.exports = router;

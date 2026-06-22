@@ -393,11 +393,15 @@ const getLeaderboard = async (req, res) => {
     const tasks = await Task.find({ batchId }).select('_id');
     const taskIds = tasks.map(t => t._id);
 
+    // Fetch quizzes belonging to this batch to find associated attempts
+    const quizzes = await Quiz.find({ batchId }).select('_id');
+    const quizIds = quizzes.map(q => q._id);
+
     // Fetch quiz score details and submissions in parallel
     const QuizAttempt = require('../models/QuizAttempt');
     const [submissions, quizAttempts] = await Promise.all([
       Submission.find({ taskId: { $in: taskIds } }).select('_id studentId taskId'),
-      QuizAttempt.find({ batchId }).select('studentId score')
+      QuizAttempt.find({ quizId: { $in: quizIds } }).select('studentId score')
     ]);
 
     const submissionIds = submissions.map(s => s._id);

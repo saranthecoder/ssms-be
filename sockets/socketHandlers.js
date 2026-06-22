@@ -8,17 +8,32 @@ module.exports = (io) => {
     
     // Admin creates/starts a lobby
     socket.on('host-start-lobby', ({ quizId, batchId, title }) => {
-      const pin = quizId; // Use quizId directly instead of a random PIN
-      
-      let quizState = activeQuizzes.get(pin);
+      // Find if a pending lobby already exists for the quizId (created by early-joining student)
+      let quizState = activeQuizzes.get(quizId);
+      let pin;
       
       if (quizState) {
-        // Lobby already exists because students joined early
+        // If it exists, adopt it
         quizState.hostSocketId = socket.id;
         quizState.title = title;
         quizState.batchId = batchId;
+        
+        // Generate a 6-digit PIN if not already set
+        if (!quizState.pin || quizState.pin === quizId) {
+          do {
+            pin = Math.floor(100000 + Math.random() * 900000).toString();
+          } while (activeQuizzes.has(pin));
+          quizState.pin = pin;
+          activeQuizzes.set(pin, quizState);
+        } else {
+          pin = quizState.pin;
+        }
       } else {
-        // Create new lobby
+        // Generate a unique 6-digit PIN
+        do {
+          pin = Math.floor(100000 + Math.random() * 900000).toString();
+        } while (activeQuizzes.has(pin));
+        
         quizState = {
           pin,
           quizId,
@@ -30,13 +45,16 @@ module.exports = (io) => {
           players: [],
           questions: [],
         };
+        
         activeQuizzes.set(pin, quizState);
+        activeQuizzes.set(quizId, quizState); // Support joining by quizId as well!
       }
       
       socket.join(pin);
+      socket.join(quizId);
       
       socket.emit('lobby-created', { pin });
-      console.log(`Lobby ${pin} created/adopted by ${socket.id} for batch ${batchId}`);
+      console.log(`Lobby ${pin} (quizId: ${quizId}) created/adopted by ${socket.id} for batch ${batchId}`);
       
       // Notify host of any students already waiting
       if (quizState.players.length > 0) {
@@ -82,26 +100,7 @@ module.exports = (io) => {
     socket.on('host-show-leaderboard', ({ pin }) => {
       const quiz = activeQuizzes.get(pin);
       if (quiz && quiz.hostSocketId === socket.id) {
-        quiz.status = 'leaderboard';
-        io.to(pin).emit('show-leaderboard', { leaderboard: getLeaderboard(quiz) });
-
-        // Send individual results to each player now
-        const currentQ = quiz.questions[quiz.currentQuestionIndex];
-        const correctAnswerText = currentQ ? currentQ.options[currentQ.correctOption] : '';
-        
-        const sortedPlayers = [...quiz.players].sort((a, b) => b.score - a.score);
-        quiz.players.forEach(p => {
-          const currentRank = sortedPlayers.findIndex(x => x.socketId === p.socketId) + 1;
-          io.to(p.socketId).emit('answer-result', {
-            isCorrect: p.lastAnswerCorrect || false,
-            pointsEarned: p.lastPointsEarned || 0,
-            currentRank,
-            correctAnswerText
-          });
-          // Reset for next question
-          p.lastAnswerCorrect = null;
-          p.lastPointsEarned = 0;
-        });
+        showLeaderboard(quiz);
       }
     });
 
@@ -126,33 +125,43 @@ module.exports = (io) => {
     socket.on('player-join', ({ pin, name, rollNumber, studentId }) => {
       let quiz = activeQuizzes.get(pin);
       
-      // If host hasn't created the lobby yet, create a pending lobby for the student to wait in
+      // If host hasn't created the lobby yet, create a pending lobby only if it's a valid quizId
       if (!quiz) {
-        quiz = {
-          pin,
-          quizId: pin,
-          title: 'Waiting for Host...',
-          hostSocketId: null,
-          status: 'lobby',
-          currentQuestionIndex: -1,
-          players: [],
-          questions: []
-        };
-        activeQuizzes.set(pin, quiz);
+        if (pin && pin.length !== 6) {
+          quiz = {
+            pin,
+            quizId: pin,
+            title: 'Waiting for Host...',
+            hostSocketId: null,
+            status: 'lobby',
+            currentQuestionIndex: -1,
+            players: [],
+            questions: []
+          };
+          activeQuizzes.set(pin, quiz);
+        } else {
+          return socket.emit('join-error', { message: 'Invalid PIN or game has not started yet.' });
+        }
       }
       
       if (quiz.status !== 'finished') {
-        // Add player to state
-        quiz.players.push({
-          socketId: socket.id,
-          name,
-          rollNumber,
-          studentId,
-          score: 0,
-          currentAnswerTime: 0
-        });
+        // Prevent duplicate player entries and support reconnection/refreshing
+        const existingPlayer = quiz.players.find(p => p.studentId === studentId);
+        if (existingPlayer) {
+          existingPlayer.socketId = socket.id;
+        } else {
+          quiz.players.push({
+            socketId: socket.id,
+            name,
+            rollNumber,
+            studentId,
+            score: 0,
+            currentAnswerTime: 0
+          });
+        }
         
-        socket.join(pin);
+        socket.join(quiz.pin);
+        socket.join(quiz.quizId);
         
         // Tell player they joined successfully
         socket.emit('joined-successfully', { title: quiz.title });
@@ -192,6 +201,7 @@ module.exports = (io) => {
         
         if (player && currentQ) {
           player.currentAnswerTime = timeTakenMs;
+          player.lastSelectedOption = answerIndex;
           
           // Check if correct
           const isCorrect = answerIndex === currentQ.correctOption;
@@ -212,10 +222,17 @@ module.exports = (io) => {
           // Acknowledge submission without revealing correct/wrong yet
           socket.emit('answer-acknowledged');
 
-          // Notify host that this player answered
-          io.to(quiz.hostSocketId).emit('player-answered', { 
-            totalAnswers: quiz.players.filter(p => p.currentAnswerTime > 0).length 
+          // Notify host and students in lobby that this player answered (Live Tracker)
+          const answeredCount = quiz.players.filter(p => p.currentAnswerTime > 0).length;
+          io.to(quiz.pin).emit('player-answered', { 
+            totalAnswers: answeredCount,
+            totalPlayers: quiz.players.length
           });
+
+          // If all active players have submitted, auto-trigger leaderboard results
+          if (answeredCount >= quiz.players.length && quiz.players.length > 0) {
+            showLeaderboard(quiz);
+          }
         }
       }
     });
@@ -281,6 +298,34 @@ module.exports = (io) => {
   });
 
   // Helper functions
+  function showLeaderboard(quiz) {
+    if (!quiz || quiz.status !== 'active') return;
+    
+    quiz.status = 'leaderboard';
+    io.to(quiz.pin).emit('show-leaderboard', { leaderboard: getLeaderboard(quiz) });
+
+    // Send individual results to each player now
+    const currentQ = quiz.questions[quiz.currentQuestionIndex];
+    const correctAnswerText = currentQ ? currentQ.options[currentQ.correctOption] : '';
+    
+    const sortedPlayers = [...quiz.players].sort((a, b) => b.score - a.score);
+    quiz.players.forEach(p => {
+      const currentRank = sortedPlayers.findIndex(x => x.socketId === p.socketId) + 1;
+      io.to(p.socketId).emit('answer-result', {
+        isCorrect: p.lastAnswerCorrect || false,
+        pointsEarned: p.lastPointsEarned || 0,
+        currentRank,
+        correctAnswerText,
+        correctOption: currentQ ? currentQ.correctOption : 0,
+        selectedOption: p.lastSelectedOption !== undefined ? p.lastSelectedOption : -1
+      });
+      // Reset for next question
+      p.lastAnswerCorrect = null;
+      p.lastPointsEarned = 0;
+      p.lastSelectedOption = undefined;
+    });
+  }
+
   function sendQuestion(pin, quiz) {
     const q = quiz.questions[quiz.currentQuestionIndex];
     

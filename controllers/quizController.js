@@ -276,6 +276,38 @@ const getStudentAttempts = async (req, res) => {
   }
 };
 
+// @desc    Save live quiz attempt
+// @route   POST /api/quizzes/:id/attempts
+// @access  Private
+const saveLiveQuizAttempt = async (req, res) => {
+  try {
+    const { score } = req.body;
+    const quizId = req.params.id;
+    const studentId = req.user._id;
+
+    // Check if already attempted
+    let attempt = await QuizAttempt.findOne({ quizId, studentId });
+    if (attempt) {
+      if (score > attempt.score) {
+        attempt.score = score;
+        await attempt.save();
+      }
+      return res.status(200).json(attempt);
+    }
+
+    attempt = new QuizAttempt({
+      quizId,
+      studentId,
+      score
+    });
+
+    await attempt.save();
+    res.status(201).json(attempt);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getQuizzes,
   getQuizById,
@@ -287,5 +319,6 @@ module.exports = {
   uploadExcelQuestions,
   parseExcelQuestions,
   getQuizAttempts,
-  getStudentAttempts
+  getStudentAttempts,
+  saveLiveQuizAttempt
 };
