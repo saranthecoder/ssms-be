@@ -43,12 +43,17 @@ const updateGrade = async (req, res) => {
     const grade = await Grade.findById(req.params.id);
 
     if (grade) {
-      grade.marksObtained = req.body.marksObtained || grade.marksObtained;
-      grade.feedback = req.body.feedback || grade.feedback;
+      grade.marksObtained = req.body.marksObtained !== undefined ? req.body.marksObtained : grade.marksObtained;
+      grade.feedback = req.body.feedback !== undefined ? req.body.feedback : grade.feedback;
       grade.reviewedBy = req.user._id;
       grade.reviewedAt = Date.now();
 
       const updatedGrade = await grade.save();
+
+      // Ensure the associated submission status is also updated to 'graded'
+      const Submission = require('../models/Submission');
+      await Submission.findByIdAndUpdate(grade.submissionId, { status: 'graded' });
+
       res.json(updatedGrade);
     } else {
       res.status(404).json({ message: 'Grade not found' });

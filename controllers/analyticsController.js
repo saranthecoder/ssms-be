@@ -156,6 +156,64 @@ const getStudentAnalytics = async (req, res) => {
       }
     });
 
+    // Fetch student's leaderboard rank in their primary batch
+    let rank = 'N/A';
+    if (batchIds.length > 0) {
+      const primaryBatchId = batchIds[0];
+      
+      const batchEnrollments = await Enrollment.find({ batchId: primaryBatchId, status: 'approved' }).select('studentId');
+      const batchStudentIds = batchEnrollments.map(e => e.studentId).filter(s => s !== null);
+
+      const batchTasks = await Task.find({ batchId: primaryBatchId }).select('_id');
+      const batchTaskIds = batchTasks.map(t => t._id);
+
+      const Quiz = require('../models/Quiz');
+      const batchQuizzes = await Quiz.find({ batchId: primaryBatchId }).select('_id');
+      const batchQuizIds = batchQuizzes.map(q => q._id);
+
+      const MockDrive = require('../models/MockDrive');
+      const MockDriveScore = require('../models/MockDriveScore');
+      const batchMockDrives = await MockDrive.find({ batchId: primaryBatchId }).select('_id');
+      const batchMockDriveIds = batchMockDrives.map(md => md._id);
+
+      const QuizAttempt = require('../models/QuizAttempt');
+      
+      const [allSubmissions, allQuizAttempts, allMockScores, allStudents] = await Promise.all([
+        Submission.find({ taskId: { $in: batchTaskIds } }).select('_id studentId taskId'),
+        QuizAttempt.find({ quizId: { $in: batchQuizIds } }).select('studentId score'),
+        MockDriveScore.find({ mockDriveId: { $in: batchMockDriveIds } }).select('studentId totalMarks'),
+        User.find({ _id: { $in: batchStudentIds } }).select('_id leetcodeStreak')
+      ]);
+
+      const submissionIds = allSubmissions.map(s => s._id);
+      const allGrades = await Grade.find({ submissionId: { $in: submissionIds } }).select('submissionId marksObtained');
+
+      const scores = allStudents.map(student => {
+        const studentSubmissions = allSubmissions.filter(s => s.studentId && s.studentId.toString() === student._id.toString());
+        const studentSubIds = studentSubmissions.map(s => s._id.toString());
+        const studentGrades = allGrades.filter(g => g.submissionId && studentSubIds.includes(g.submissionId.toString()));
+        const totalTaskScore = studentGrades.reduce((sum, g) => sum + (g.marksObtained || 0), 0);
+
+        const studentQuizAttempts = allQuizAttempts.filter(q => q.studentId && q.studentId.toString() === student._id.toString());
+        const totalQuizScore = studentQuizAttempts.reduce((sum, q) => sum + (q.score || 0), 0);
+
+        const studentMockScores = allMockScores.filter(md => md.studentId && md.studentId.toString() === student._id.toString());
+        const totalMockDriveScore = studentMockScores.reduce((sum, md) => sum + (md.totalMarks || 0), 0);
+
+        const streakScore = (student.leetcodeStreak || 0) * 10;
+
+        const overall = totalTaskScore + totalQuizScore + totalMockDriveScore + streakScore;
+        return { studentId: student._id.toString(), overall };
+      });
+
+      scores.sort((a, b) => b.overall - a.overall);
+
+      const myIndex = scores.findIndex(s => s.studentId === studentId.toString());
+      if (myIndex !== -1) {
+        rank = myIndex + 1;
+      }
+    }
+
     notifications.sort((a, b) => new Date(b.time) - new Date(a.time));
     notifications = notifications.slice(0, 10);
 
@@ -176,7 +234,8 @@ const getStudentAnalytics = async (req, res) => {
       availableBatchesCount,
       activeBatchesList,
       pendingLeavesCount,
-      latestLeave
+      latestLeave,
+      rank
     });
 
   } catch (error) {
@@ -397,11 +456,19 @@ const getLeaderboard = async (req, res) => {
     const quizzes = await Quiz.find({ batchId }).select('_id');
     const quizIds = quizzes.map(q => q._id);
 
-    // Fetch quiz score details and submissions in parallel
+    // Fetch quiz score details, submissions, and mock drive scores in parallel
     const QuizAttempt = require('../models/QuizAttempt');
-    const [submissions, quizAttempts] = await Promise.all([
+    const MockDrive = require('../models/MockDrive');
+    const MockDriveScore = require('../models/MockDriveScore');
+
+    // Fetch mock drives for this batch
+    const mockDrives = await MockDrive.find({ batchId }).select('_id');
+    const mockDriveIds = mockDrives.map(md => md._id);
+
+    const [submissions, quizAttempts, mockDriveScores] = await Promise.all([
       Submission.find({ taskId: { $in: taskIds } }).select('_id studentId taskId'),
-      QuizAttempt.find({ quizId: { $in: quizIds } }).select('studentId score')
+      QuizAttempt.find({ quizId: { $in: quizIds } }).select('studentId score'),
+      MockDriveScore.find({ mockDriveId: { $in: mockDriveIds } }).select('studentId totalMarks')
     ]);
 
     const submissionIds = submissions.map(s => s._id);
@@ -413,20 +480,24 @@ const getLeaderboard = async (req, res) => {
       if (!student) return null;
 
       // 1. Task Scores
-      const studentSubmissions = submissions.filter(s => s.studentId.toString() === student._id.toString());
+      const studentSubmissions = submissions.filter(s => s.studentId && s.studentId.toString() === student._id.toString());
       const studentSubIds = studentSubmissions.map(s => s._id.toString());
-      const studentGrades = grades.filter(g => studentSubIds.includes(g.submissionId.toString()));
+      const studentGrades = grades.filter(g => g.submissionId && studentSubIds.includes(g.submissionId.toString()));
       const totalTaskScore = studentGrades.reduce((sum, g) => sum + (g.marksObtained || 0), 0);
 
       // 2. Quiz Scores
-      const studentQuizAttempts = quizAttempts.filter(q => q.studentId.toString() === student._id.toString());
+      const studentQuizAttempts = quizAttempts.filter(q => q.studentId && q.studentId.toString() === student._id.toString());
       const totalQuizScore = studentQuizAttempts.reduce((sum, q) => sum + (q.score || 0), 0);
 
-      // 3. LeetCode Streak (Weight = 10 per streak)
+      // 3. Mock Drive Scores
+      const studentMockScores = mockDriveScores.filter(md => md.studentId && md.studentId.toString() === student._id.toString());
+      const totalMockDriveScore = studentMockScores.reduce((sum, md) => sum + (md.totalMarks || 0), 0);
+
+      // 4. LeetCode Streak (Weight = 10 per streak)
       const streakScore = (student.leetcodeStreak || 0) * 10;
 
       // Overall Score
-      const overallScore = totalTaskScore + totalQuizScore + streakScore;
+      const overallScore = totalTaskScore + totalQuizScore + totalMockDriveScore + streakScore;
 
       return {
         studentId: student._id,
@@ -434,6 +505,7 @@ const getLeaderboard = async (req, res) => {
         profileImage: student.profileImage,
         totalTaskScore,
         totalQuizScore,
+        totalMockDriveScore,
         leetcodeStreak: student.leetcodeStreak || 0,
         streakScore,
         overallScore

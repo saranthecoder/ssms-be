@@ -147,6 +147,13 @@ module.exports = (io) => {
 
     // Student joins lobby
     socket.on('player-join', ({ pin, name, rollNumber, studentId }) => {
+      if (!studentId) {
+        return socket.emit('join-error', { message: 'Authentication error: user ID is missing. Please log in again.' });
+      }
+      if (!rollNumber) {
+        return socket.emit('join-error', { message: 'Authentication error: roll number is missing. Please update your profile.' });
+      }
+
       let quiz = activeQuizzes.get(pin);
       
       // If host hasn't created the lobby yet, create a pending lobby only if it's a valid quizId
@@ -170,10 +177,12 @@ module.exports = (io) => {
       
       if (quiz.status !== 'finished') {
         // Prevent duplicate player entries and support reconnection/refreshing
-        const existingPlayer = quiz.players.find(p => p.studentId === studentId);
+        const existingPlayer = quiz.players.find(p => p.studentId === studentId || (rollNumber && p.rollNumber === rollNumber));
         if (existingPlayer) {
           existingPlayer.socketId = socket.id;
           existingPlayer.connected = true;
+          existingPlayer.name = name;
+          existingPlayer.rollNumber = rollNumber;
         } else {
           quiz.players.push({
             socketId: socket.id,
@@ -265,10 +274,24 @@ module.exports = (io) => {
 
           // Notify host and students in lobby that this player answered (Live Tracker)
           const answeredCount = quiz.players.filter(p => p.currentAnswerTime > 0).length;
-          io.to(quiz.pin).emit('player-answered', { 
+          
+          const progressPayload = { 
             totalAnswers: answeredCount,
             totalPlayers: quiz.players.length
-          });
+          };
+
+          // Performance Optimization: Only broadcast to all players (the room) when:
+          // 1. Room is small (<= 10 players)
+          // 2. Count is a multiple of 5 (reduces thundering socket storm for 100+ players)
+          // 3. Everyone has submitted
+          if (quiz.players.length <= 10 || answeredCount % 5 === 0 || answeredCount === quiz.players.length) {
+            io.to(quiz.pin).emit('player-answered', progressPayload);
+          } else {
+            // Keep host updated in real time directly to avoid lag
+            if (quiz.hostSocketId) {
+              io.to(quiz.hostSocketId).emit('player-answered', progressPayload);
+            }
+          }
 
           // If all active players have submitted, auto-trigger leaderboard results
           if (answeredCount >= quiz.players.length && quiz.players.length > 0) {
@@ -293,12 +316,19 @@ module.exports = (io) => {
             clearTimeout(quiz.cleanupTimeout);
           }
           
-          quiz.cleanupTimeout = setTimeout(() => {
-            console.log(`Host failed to reconnect within grace period. Cleaning up quiz ${pin}`);
-            io.to(pin).emit('host-disconnected');
+          if (quiz.status === 'finished') {
+            // Safe cleanup: If quiz is already finished, host exit is expected. Clean up without disturbing players
+            console.log(`Host disconnected after game finished. Cleaning up quiz room ${pin}`);
             activeQuizzes.delete(pin);
             activeQuizzes.delete(quiz.quizId);
-          }, 15000);
+          } else {
+            quiz.cleanupTimeout = setTimeout(() => {
+              console.log(`Host failed to reconnect within grace period. Cleaning up quiz ${pin}`);
+              io.to(pin).emit('host-disconnected');
+              activeQuizzes.delete(pin);
+              activeQuizzes.delete(quiz.quizId);
+            }, 15000);
+          }
           
           break;
         } else {

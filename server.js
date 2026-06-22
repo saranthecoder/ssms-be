@@ -53,6 +53,7 @@ const chatRoutes = require('./routes/chatRoutes');
 const leetcodeRoutes = require('./routes/leetcodeRoutes');
 const leaveRoutes = require('./routes/leaveRoutes');
 const publicRoutes = require('./routes/publicRoutes');
+const mockDriveRoutes = require('./routes/mockDriveRoutes');
 const path = require('path');
 
 app.use('/api/auth', authRoutes);
@@ -69,6 +70,7 @@ app.use('/api/chat', chatRoutes);
 app.use('/api/leetcode', leetcodeRoutes);
 app.use('/api/leaves', leaveRoutes);
 app.use('/api/public', publicRoutes);
+app.use('/api/mock-drives', mockDriveRoutes);
 
 // Make uploads folder publicly accessible
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));

@@ -128,6 +128,11 @@ const requestResubmit = async (req, res) => {
     if (submission) {
       submission.status = 'resubmit';
       await submission.save();
+
+      // Delete existing grade if any when requesting resubmission
+      const Grade = require('../models/Grade');
+      await Grade.deleteOne({ submissionId: submission._id });
+
       res.json(submission);
     } else {
       res.status(404).json({ message: 'Submission not found' });
